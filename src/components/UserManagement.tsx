@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { UserAccount, UserRole, SalesRep, UITheme, SystemConfig, Customer } from '../types';
 import { toBnDigit, formatTaka } from '../utils/formatters';
+import { useBackHandler } from '../utils/backNavigation';
 import { UserPlus, Shield, UserCheck, ShieldAlert, ShieldCheck, Key, MapPin, Target, Percent, Lock, UserX, PlusCircle, Sparkles, CheckCircle2, ChevronDown, Edit, Sliders, Settings, Store, Search, Users, DollarSign, Info, Trash2 } from 'lucide-react';
 
 interface UserManagementProps {
@@ -105,6 +106,14 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [adjustCustAmount, setAdjustCustAmount] = useState<number | string>('');
   const [adjustCustType, setAdjustCustType] = useState<'add' | 'set'>('add');
   const [adjustCustNote, setAdjustCustNote] = useState<string>('পূর্বের খাতার বাকী');
+
+  useBackHandler(showAddModal, () => setShowAddModal(false));
+  useBackHandler(Boolean(resetTargetUser), () => setResetTargetUser(null));
+  useBackHandler(Boolean(editingSeller), () => setEditingSeller(null));
+  useBackHandler(Boolean(editingCust), () => setEditingCust(null));
+  useBackHandler(Boolean(adjustingCust), () => setAdjustingCust(null));
+  useBackHandler(Boolean(userToTrash), () => setUserToTrash(null));
+  useBackHandler(Boolean(expandedUserId), () => setExpandedUserId(null));
 
   const openCustomerEditModal = (cust: Customer) => {
     setEditingCust(cust);

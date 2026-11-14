@@ -30,6 +30,7 @@ import {
   Check,
 } from 'lucide-react';
 import { EditPendingOrderModal } from './EditPendingOrderModal';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface SalesHistoryProps {
   orders: Order[];
@@ -75,6 +76,10 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({
   const [viewMode, setViewMode] = useState<'table' | 'card'>(
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'card' : 'table'
   );
+
+  useBackHandler(Boolean(expandedOrderId), () => setExpandedOrderId(null));
+  useBackHandler(Boolean(editingOrder), () => setEditingOrder(null));
+  useBackHandler(Boolean(orderToDelete), () => setOrderToDelete(null));
 
   // Pagination state for scalable memo handling
   const [currentPage, setCurrentPage] = useState<number>(1);

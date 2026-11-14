@@ -21,6 +21,7 @@ import {
 import { EditPendingOrderModal } from './EditPendingOrderModal';
 import { DeliveryConfirmModal } from './DeliveryConfirmModal';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface PendingOrdersProps {
   orders: Order[];
@@ -55,6 +56,11 @@ export const PendingOrders: React.FC<PendingOrdersProps> = ({
   const [viewMode, setViewMode] = useState<'card' | 'table'>(
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'card' : 'table'
   );
+
+  useBackHandler(Boolean(expandedOrderId), () => setExpandedOrderId(null));
+  useBackHandler(Boolean(editingOrder), () => setEditingOrder(null));
+  useBackHandler(Boolean(deliveringOrder), () => setDeliveringOrder(null));
+  useBackHandler(Boolean(orderToTrash), () => setOrderToTrash(null));
 
   const { t } = useLanguage();
 

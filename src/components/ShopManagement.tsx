@@ -27,6 +27,7 @@ import { Customer, UserAccount, SalesRep, Order, DuePaymentLog, UITheme, SystemC
 import { formatTaka, toBnDigit, compareOrdersNewestFirst, formatBnDate, getLocalDateStr } from '../utils/formatters';
 import { normalizeBDPhoneNumber } from '../utils/phoneUtils';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useBackHandler } from '../utils/backNavigation';
 import * as XLSX from 'xlsx';
 
 interface ShopManagementProps {
@@ -94,6 +95,12 @@ export const ShopManagement: React.FC<ShopManagementProps> = ({
   const [paymentNoteInput, setPaymentNoteInput] = useState('');
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useBackHandler(Boolean(selectedShopDetail), () => setSelectedShopDetail(null));
+  useBackHandler(Boolean(paymentTargetShop), () => setPaymentTargetShop(null));
+  useBackHandler(showAddModal, () => setShowAddModal(false));
+  useBackHandler(Boolean(editingShop), () => setEditingShop(null));
+  useBackHandler(Boolean(shopToTrash), () => setShopToTrash(null));
 
   // Form Fields for Adding a New Shop
   const [formShopName, setFormShopName] = useState('');
@@ -264,7 +271,6 @@ export const ShopManagement: React.FC<ShopManagementProps> = ({
       id: `pay_${Date.now()}`,
       receiptNo: `RCP-${Date.now().toString().slice(-6)}`,
       date: getLocalDateStr(now),
-      time: now.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
       customerId: targetCustId,
       customerName: paymentTargetShop.name,
       shopName: paymentTargetShop.shopName,

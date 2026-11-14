@@ -4,6 +4,7 @@ import { formatTaka, toBnDigit, pairsToCartonText } from '../utils/formatters';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ProductImageDisplay } from './Shoe2DPlaceholder';
 import { compressImageFile, getOptimizedCloudinaryUrl } from '../utils/imageCompressor';
+import { useBackHandler } from '../utils/backNavigation';
 import {
   Boxes,
   Search,
@@ -148,6 +149,12 @@ export const StockManagement: React.FC<StockManagementProps> = ({
 
   // Image Preview Lightbox State
   const [previewImage, setPreviewImage] = useState<{ url: string; articleCode?: string } | null>(null);
+
+  useBackHandler(showAddModal, () => setShowAddModal(false));
+  useBackHandler(Boolean(editingProduct), () => setEditingProduct(null));
+  useBackHandler(Boolean(deletingProduct), () => setDeletingProduct(null));
+  useBackHandler(Boolean(restockProductId), () => setRestockProductId(null));
+  useBackHandler(Boolean(previewImage), () => setPreviewImage(null));
 
   // Image Upload State
   const [isUploading, setIsUploading] = useState(false);

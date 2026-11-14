@@ -4,6 +4,7 @@ import { formatTaka, toBnDigit, formatBnDate, getLocalDateStr } from '../utils/f
 import { calculateCustomerBalance } from '../utils/customerLedger';
 import { generateNextReceiptNo } from '../utils/serialGenerator';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useBackHandler } from '../utils/backNavigation';
 import {
   Receipt,
   Search,
@@ -170,6 +171,9 @@ export const DueManagement: React.FC<DueManagementProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<string>('নগদ ক্যাশ');
   const [collectorName, setCollectorName] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('ক্যাশ বাকী পরিশোধ');
+
+  useBackHandler(showAdjustDueModal, () => setShowAdjustDueModal(false));
+  useBackHandler(Boolean(selectedCustForPayment), () => setSelectedCustForPayment(null));
 
   const openPaymentModal = (cust: Customer) => {
     setSelectedCustForPayment(cust);

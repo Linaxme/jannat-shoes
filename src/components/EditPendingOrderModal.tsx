@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Order, OrderItem, ShoeProduct } from '../types';
 import { formatTaka, toBnDigit } from '../utils/formatters';
+import { useBackHandler } from '../utils/backNavigation';
 import { X, Trash2, Plus, Save, AlertCircle, ShoppingBag, Search, Check, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface EditPendingOrderModalProps {
@@ -67,6 +68,9 @@ export const EditPendingOrderModal: React.FC<EditPendingOrderModalProps> = ({
   const [newPrice, setNewPrice] = useState<number | string>('');
   const [newCommission, setNewCommission] = useState<number | string>('');
   const [itemToRemoveIndex, setItemToRemoveIndex] = useState<number | null>(null);
+
+  useBackHandler(showAddProductSection, () => setShowAddProductSection(false));
+  useBackHandler(itemToRemoveIndex !== null, () => setItemToRemoveIndex(null));
 
   const isSameProduct = (
     item: { productId?: string; articleCode?: string; sizeRange?: string },

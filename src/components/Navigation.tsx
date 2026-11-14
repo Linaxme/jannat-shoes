@@ -68,21 +68,21 @@ export const Navigation: React.FC<NavigationProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectTab(tab.id)}
-                  className="flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl cursor-pointer group focus:outline-none"
+                  className="flex-1 flex flex-col items-center justify-center cursor-pointer group focus:outline-none relative -mt-6"
                   title="নতুন বিক্রয় মেমো তৈরি করুন"
                 >
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 ${
+                    className={`w-13 h-13 rounded-full flex items-center justify-center relative transition-all duration-200 active:scale-95 ring-[5px] ring-white dark:ring-slate-950 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-600 text-slate-950 ${
                       isActive
-                        ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                        : 'bg-amber-500/20 text-amber-600 dark:text-amber-400 group-hover:bg-amber-500/30'
+                        ? 'scale-105 shadow-[0_8px_20px_rgba(245,158,11,0.48),0_2px_5px_rgba(0,0,0,0.25),inset_0_2px_3px_rgba(255,255,255,0.75),inset_0_-3px_5px_rgba(146,64,14,0.45)]'
+                        : 'shadow-[0_6px_14px_rgba(245,158,11,0.32),0_2px_4px_rgba(0,0,0,0.2),inset_0_2px_3px_rgba(255,255,255,0.6),inset_0_-3px_5px_rgba(146,64,14,0.4)] group-hover:scale-[1.03]'
                     }`}
                   >
-                    <Icon className="w-5 h-5 stroke-[2.2]" />
+                    <Icon className="w-6 h-6 stroke-[2.3] drop-shadow-[0_1px_1px_rgba(255,255,255,0.35)]" />
                   </div>
                   <span
-                    className={`text-[10px] tracking-tight mt-0.5 ${
-                      isActive ? 'font-bold text-amber-600 dark:text-amber-400' : 'font-medium text-slate-600 dark:text-slate-400'
+                    className={`text-[10px] tracking-tight mt-1 ${
+                      isActive ? 'font-extrabold text-amber-600 dark:text-amber-400' : 'font-bold text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     {tab.label}

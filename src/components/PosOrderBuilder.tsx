@@ -5,6 +5,7 @@ import { normalizeBDPhoneNumber, convertBnToEnDigits } from '../utils/phoneUtils
 import { calculateCustomerBalance } from '../utils/customerLedger';
 import { generateNextMemoNo } from '../utils/serialGenerator';
 import { ProductImageDisplay } from './Shoe2DPlaceholder';
+import { useBackHandler } from '../utils/backNavigation';
 import {
   ShoppingBag,
   Search,
@@ -267,6 +268,9 @@ export const PosOrderBuilder: React.FC<PosOrderBuilderProps> = ({
   const [newAddress, setNewAddress] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newOpeningDue, setNewOpeningDue] = useState<number | string>('');
+
+  useBackHandler(showAddCustomerModal, () => setShowAddCustomerModal(false));
+  useBackHandler(itemToRemoveIndex !== null, () => setItemToRemoveIndex(null));
 
   // Get selected customer details - null/undefined if no customer is selected yet
   const selectedCustomer = useMemo(() => {

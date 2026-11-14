@@ -63,6 +63,7 @@ import { normalizeBDPhoneNumber, formatPhoneForDisplay } from './utils/phoneUtil
 import { calculateCustomerBalance, getOrderAccurateBalances } from './utils/customerLedger';
 import { OrderItem } from './types';
 import { normalizePhoneNumber, compareOrdersNewestFirst, getLocalDateStr, toBnDigit } from './utils/formatters';
+import { consumeTopBackHandler, useBackHandler } from './utils/backNavigation';
 
 import { CheckCircle2, X } from 'lucide-react';
 
@@ -336,6 +337,90 @@ export default function App() {
       setToast(null);
     }, 4000);
   };
+
+  // Register Invoice Modal on step-by-step back stack
+  useBackHandler(Boolean(selectedInvoiceOrder), () => setSelectedInvoiceOrder(null));
+
+  // Step-by-step PWA Back Navigation (Modals -> Previous Tabs -> Home Tab -> Double-back Exit Guard)
+  const defaultHomeTab: NavTab =
+    currentUser?.role === 'customer' ? 'pending' : currentUser?.role === 'seller' ? 'pos' : 'dashboard';
+  const tabHistoryRef = React.useRef<NavTab[]>([]);
+  const activeTabRef = React.useRef<NavTab>(activeTab);
+  const prevTabRef = React.useRef<NavTab>(activeTab);
+  const isPoppingTabRef = React.useRef<boolean>(false);
+  const lastExitAttemptRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    if (isPoppingTabRef.current) {
+      isPoppingTabRef.current = false;
+      prevTabRef.current = activeTab;
+      return;
+    }
+    if (prevTabRef.current !== activeTab) {
+      const historyList = tabHistoryRef.current;
+      if (historyList[historyList.length - 1] !== prevTabRef.current) {
+        historyList.push(prevTabRef.current);
+        if (historyList.length > 25) {
+          historyList.shift();
+        }
+      }
+      prevTabRef.current = activeTab;
+      lastExitAttemptRef.current = 0;
+    }
+    if (!window.history.state || !window.history.state.lixaGuard) {
+      window.history.pushState({ lixaGuard: true }, '');
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!window.history.state || !window.history.state.lixaGuard) {
+      window.history.replaceState({ lixaRoot: true }, '');
+      window.history.pushState({ lixaGuard: true }, '');
+    }
+
+    const handlePopState = () => {
+      // 1. Close topmost open modal, drawer, or popup first
+      if (consumeTopBackHandler()) {
+        window.history.pushState({ lixaGuard: true }, '');
+        return;
+      }
+
+      // 2. Step back through visited tabs
+      while (tabHistoryRef.current.length > 0) {
+        const previousTab = tabHistoryRef.current.pop()!;
+        if (previousTab !== activeTabRef.current) {
+          isPoppingTabRef.current = true;
+          setActiveTab(previousTab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.history.pushState({ lixaGuard: true }, '');
+          return;
+        }
+      }
+
+      // 3. If not on the role's home tab, return to home tab first
+      if (activeTabRef.current !== defaultHomeTab) {
+        isPoppingTabRef.current = true;
+        setActiveTab(defaultHomeTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.history.pushState({ lixaGuard: true }, '');
+        return;
+      }
+
+      // 4. Already at root home tab with no open modals: require double-swipe within 2.2s to exit
+      const now = Date.now();
+      if (now - lastExitAttemptRef.current < 2200) {
+        window.history.back();
+        return;
+      }
+      lastExitAttemptRef.current = now;
+      triggerToast('বের হতে পুনরায় ব্যাক করুন');
+      window.history.pushState({ lixaGuard: true }, '');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [defaultHomeTab]);
 
   // Automatic SMS Sender Helper with Firestore Logging
   const triggerAutomaticSMS = async (

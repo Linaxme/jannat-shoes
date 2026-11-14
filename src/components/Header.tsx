@@ -35,6 +35,7 @@ import { NavTab } from './Navigation';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { toBnDigit } from '../utils/formatters';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface HeaderProps {
   currentUser?: UserAccount | null;
@@ -75,6 +76,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [copiedPhone, setCopiedPhone] = useState(false);
   const { language, setLanguage, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+
+  useBackHandler(isDrawerOpen, () => setIsDrawerOpen(false));
 
   const isStaff = currentUserRole === 'super_admin' || currentUserRole === 'admin' || currentUserRole === 'seller';
 
