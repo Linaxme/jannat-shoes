@@ -206,6 +206,10 @@ export interface SystemConfig {
   apkDownloadUrl?: string;
   bkashPersonalNumber?: string;
   bkashAgentNumber?: string;
+  memoSequenceYear?: number;
+  lastMemoSeq?: number;
+  receiptSequenceYear?: number;
+  lastReceiptSeq?: number;
 }
 
 export type TrashItemType = 'order' | 'customer' | 'user' | 'product';

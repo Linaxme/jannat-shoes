@@ -57,6 +57,9 @@ import {
   clearAllDatabaseData,
   SMS_LOG_RETENTION_MS,
   getSMSLogTimestamp,
+  fetchLatestSystemConfig,
+  reserveNextMemoNoInFirestore,
+  reserveNextReceiptNoInFirestore,
 } from './lib/firestoreService';
 import { generateSMSMessage, sendAutoSMS, SMSType } from './utils/smsService';
 import { normalizeBDPhoneNumber, formatPhoneForDisplay } from './utils/phoneUtils';
@@ -287,6 +290,32 @@ export default function App() {
       isMounted = false;
     };
   }, []);
+
+  // Keep sequence counters fresh when entering POS, Due, or Shop views
+  useEffect(() => {
+    if (activeTab !== 'pos' && activeTab !== 'due' && activeTab !== 'shops') return;
+    let active = true;
+    fetchLatestSystemConfig(systemConfig.id).then((latest) => {
+      if (!active || !latest) return;
+      setSystemConfig((prev) => ({
+        ...prev,
+        ...latest,
+        memoSequenceYear: latest.memoSequenceYear ?? prev.memoSequenceYear,
+        lastMemoSeq:
+          latest.memoSequenceYear === prev.memoSequenceYear
+            ? Math.max(latest.lastMemoSeq || 0, prev.lastMemoSeq || 0)
+            : latest.lastMemoSeq ?? prev.lastMemoSeq,
+        receiptSequenceYear: latest.receiptSequenceYear ?? prev.receiptSequenceYear,
+        lastReceiptSeq:
+          latest.receiptSequenceYear === prev.receiptSequenceYear
+            ? Math.max(latest.lastReceiptSeq || 0, prev.lastReceiptSeq || 0)
+            : latest.lastReceiptSeq ?? prev.lastReceiptSeq,
+      }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   // Keep local snapshot synced whenever core data changes for 0ms next boot
   useEffect(() => {
@@ -947,13 +976,28 @@ export default function App() {
 
   // 1. Create New Order Handler
   const handleCreateOrder = async (newOrder: Order) => {
-    setOrders((prev) => sortOrdersByRecency([newOrder, ...prev.filter((o) => o.id !== newOrder.id)]));
-    await saveDocumentToFirestore('orders', newOrder.id, newOrder);
+    const reserved = await reserveNextMemoNoInFirestore(orders, trashItems, systemConfig);
+    const confirmedOrder: Order = {
+      ...newOrder,
+      memoNo: reserved.memoNo,
+    };
+
+    setSystemConfig((prev) => ({
+      ...prev,
+      memoSequenceYear: reserved.year,
+      lastMemoSeq:
+        prev.memoSequenceYear === reserved.year
+          ? Math.max(prev.lastMemoSeq || 0, reserved.seq)
+          : reserved.seq,
+    }));
+
+    setOrders((prev) => sortOrdersByRecency([confirmedOrder, ...prev.filter((o) => o.id !== confirmedOrder.id)]));
+    await saveDocumentToFirestore('orders', confirmedOrder.id, confirmedOrder);
 
     // If direct sale, deduct stock immediately. If sample booking, stock remains reserved as booked.
-    if (newOrder.deliveryStatus === 'delivered') {
+    if (confirmedOrder.deliveryStatus === 'delivered') {
       const updatedProducts = products.map((p) => {
-        const orderedPairs = (newOrder.items || [])
+        const orderedPairs = (confirmedOrder.items || [])
           .filter((i) => {
             if (i.productId && p.id) return i.productId === p.id;
             const sameCode =
@@ -976,12 +1020,12 @@ export default function App() {
     }
 
     // Update customer due accurately based on full ledger balance
-    if (newOrder.customerId) {
-      const targetCust = customers.find((c) => c.id === newOrder.customerId);
-      const allOrdersUpdated = [newOrder, ...orders.filter((o) => o.id !== newOrder.id)];
-      const trueCurrentDue = calculateCustomerBalance(newOrder.customerId, targetCust, allOrdersUpdated, paymentLogs);
+    if (confirmedOrder.customerId) {
+      const targetCust = customers.find((c) => c.id === confirmedOrder.customerId);
+      const allOrdersUpdated = [confirmedOrder, ...orders.filter((o) => o.id !== confirmedOrder.id)];
+      const trueCurrentDue = calculateCustomerBalance(confirmedOrder.customerId, targetCust, allOrdersUpdated, paymentLogs);
       const updatedCustomers = customers.map((c) => {
-        if (c.id === newOrder.customerId) {
+        if (c.id === confirmedOrder.customerId) {
           const updatedC = { ...c, currentDue: trueCurrentDue };
           saveDocumentToFirestore('customers', c.id, updatedC);
           return updatedC;
@@ -991,26 +1035,26 @@ export default function App() {
       setCustomers(updatedCustomers);
     }
 
-    const recipientPhone = (newOrder.customerPhone || customers.find((c) => c.id === newOrder.customerId)?.phone || '').trim();
+    const recipientPhone = (confirmedOrder.customerPhone || customers.find((c) => c.id === confirmedOrder.customerId)?.phone || '').trim();
 
-    if (newOrder.deliveryStatus === 'booked') {
-      triggerToast(t('toast_order_booked').replace('{{memoNo}}', newOrder.memoNo));
+    if (confirmedOrder.deliveryStatus === 'booked') {
+      triggerToast(t('toast_order_booked').replace('{{memoNo}}', confirmedOrder.memoNo));
       // Automatically send SMS for booked order
-      triggerAutomaticSMS('order_placed', recipientPhone, newOrder, {
-        recipientName: newOrder.customerName,
-        memoNo: newOrder.memoNo,
-        senderName: newOrder.sellerName,
+      triggerAutomaticSMS('order_placed', recipientPhone, confirmedOrder, {
+        recipientName: confirmedOrder.customerName,
+        memoNo: confirmedOrder.memoNo,
+        senderName: confirmedOrder.sellerName,
       });
       // Switch tab to pending list
       setActiveTab('pending');
     } else {
-      setSelectedInvoiceOrder(newOrder);
-      triggerToast(t('toast_memo_created').replace('{{memoNo}}', newOrder.memoNo));
+      setSelectedInvoiceOrder(confirmedOrder);
+      triggerToast(t('toast_memo_created').replace('{{memoNo}}', confirmedOrder.memoNo));
       // Automatically send SMS for direct delivery/sales memo
-      triggerAutomaticSMS('order_delivery', recipientPhone, newOrder, {
-        recipientName: newOrder.customerName,
-        memoNo: newOrder.memoNo,
-        senderName: newOrder.sellerName,
+      triggerAutomaticSMS('order_delivery', recipientPhone, confirmedOrder, {
+        recipientName: confirmedOrder.customerName,
+        memoNo: confirmedOrder.memoNo,
+        senderName: confirmedOrder.sellerName,
       });
     }
     setPosPreSelectedCustomerId('');
@@ -1199,15 +1243,30 @@ export default function App() {
 
   // 2. Record Due Payment Handler
   const handleRecordPayment = async (newLog: DuePaymentLog) => {
-    const updatedPaymentLogs = [newLog, ...paymentLogs];
-    setPaymentLogs(updatedPaymentLogs);
-    await saveDocumentToFirestore('paymentLogs', newLog.id, newLog);
+    const reservedRec = await reserveNextReceiptNoInFirestore(paymentLogs, systemConfig);
+    const confirmedLog: DuePaymentLog = {
+      ...newLog,
+      receiptNo: reservedRec.receiptNo,
+    };
 
-    if (newLog.customerId) {
-      const targetCust = customers.find((c) => c.id === newLog.customerId);
-      const trueCurrentDue = calculateCustomerBalance(newLog.customerId, targetCust, orders, updatedPaymentLogs);
+    setSystemConfig((prev) => ({
+      ...prev,
+      receiptSequenceYear: reservedRec.year,
+      lastReceiptSeq:
+        prev.receiptSequenceYear === reservedRec.year
+          ? Math.max(prev.lastReceiptSeq || 0, reservedRec.seq)
+          : reservedRec.seq,
+    }));
+
+    const updatedPaymentLogs = [confirmedLog, ...paymentLogs];
+    setPaymentLogs(updatedPaymentLogs);
+    await saveDocumentToFirestore('paymentLogs', confirmedLog.id, confirmedLog);
+
+    if (confirmedLog.customerId) {
+      const targetCust = customers.find((c) => c.id === confirmedLog.customerId);
+      const trueCurrentDue = calculateCustomerBalance(confirmedLog.customerId, targetCust, orders, updatedPaymentLogs);
       const updatedCustomers = customers.map((c) => {
-        if (c.id === newLog.customerId) {
+        if (c.id === confirmedLog.customerId) {
           const updatedC = { ...c, currentDue: trueCurrentDue };
           saveDocumentToFirestore('customers', c.id, updatedC);
           return updatedC;
@@ -1217,15 +1276,15 @@ export default function App() {
       setCustomers(updatedCustomers);
     }
 
-    triggerToast(t('toast_payment_updated').replace('{{amount}}', newLog.amountPaid.toLocaleString('bn-BD')));
+    triggerToast(t('toast_payment_updated').replace('{{amount}}', confirmedLog.amountPaid.toLocaleString('bn-BD')));
 
-    const targetCust = customers.find((c) => c.id === newLog.customerId);
+    const targetCust = customers.find((c) => c.id === confirmedLog.customerId);
     if (targetCust) {
       // Automatically send SMS
-      triggerAutomaticSMS('payment_received', targetCust.phone || '', newLog, {
+      triggerAutomaticSMS('payment_received', targetCust.phone || '', confirmedLog, {
         recipientName: targetCust.name,
-        memoNo: newLog.receiptNo,
-        senderName: newLog.sellerName || currentUser?.name || 'এডমিন',
+        memoNo: confirmedLog.receiptNo,
+        senderName: confirmedLog.sellerName || currentUser?.name || 'এডমিন',
       });
     }
   };
@@ -1882,6 +1941,7 @@ export default function App() {
             customers={getVisibleCustomers()}
             sellers={allSellers}
             orders={orders}
+            trashItems={trashItems}
             paymentLogs={paymentLogs}
             currentUser={currentUser}
             activeTheme={activeTheme}
@@ -1929,6 +1989,7 @@ export default function App() {
             orders={orders}
             activeTheme={activeTheme}
             currentUser={currentUser}
+            systemConfig={systemConfig}
             onRecordPayment={handleRecordPayment}
             onUpdateCustomer={handleUpdateCustomer}
             onTriggerSMS={async (type, phone, name, shopName, data, customerId) => {

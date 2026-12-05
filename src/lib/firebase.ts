@@ -15,6 +15,7 @@ import {
   deleteDoc,
   addDoc,
   writeBatch,
+  runTransaction,
   query,
   orderBy,
   where
@@ -53,5 +54,5 @@ export const db = firestoreDb;
 
 export const auth = getAuth(app);
 
-export { collection, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, updateDoc, deleteDoc, addDoc, writeBatch, query, orderBy, where };
+export { collection, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, updateDoc, deleteDoc, addDoc, writeBatch, runTransaction, query, orderBy, where };
 export { RecaptchaVerifier, signInWithPhoneNumber };

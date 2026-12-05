@@ -1,6 +1,7 @@
-import { db, collection, getDocs, getDocsFromCache, doc, setDoc, deleteDoc, writeBatch, query, where, orderBy } from './firebase';
+import { db, collection, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, deleteDoc, writeBatch, runTransaction } from './firebase';
 import { ShoeProduct, Customer, SalesRep, Order, DuePaymentLog, UserAccount, SystemConfig, TrashItem, SMSLog } from '../types';
 import { INITIAL_USER_ACCOUNTS, DEFAULT_SYSTEM_CONFIG } from '../data/initialData';
+import { formatMemoNo, formatReceiptNo, getMaxMemoSeq, getMaxReceiptSeq } from '../utils/serialGenerator';
 
 const LOCAL_SNAPSHOT_KEY = 'lixa_app_snapshot_v1';
 
@@ -233,7 +234,17 @@ export async function fetchFirestoreData() {
     const trashItems: TrashItem[] = trashSnap.docs.map(d => ({ id: d.id, ...d.data() } as TrashItem));
     const rawSmsLogs: SMSLog[] = smsLogsSnap.docs.map(d => ({ id: d.id, ...d.data() } as SMSLog));
     const smsLogs: SMSLog[] = await cleanupExpiredSMSLogs(rawSmsLogs);
-    const systemConfig = systemConfigs.length > 0 ? systemConfigs[0] : DEFAULT_SYSTEM_CONFIG;
+    const rawSystemConfig = systemConfigs.length > 0 ? systemConfigs[0] : DEFAULT_SYSTEM_CONFIG;
+    const currentYear = new Date().getFullYear();
+    const trueMemoMax = getMaxMemoSeq(orders, trashItems, rawSystemConfig, currentYear);
+    const trueReceiptMax = getMaxReceiptSeq(paymentLogs, rawSystemConfig, currentYear);
+    const systemConfig: SystemConfig = {
+      ...rawSystemConfig,
+      memoSequenceYear: currentYear,
+      lastMemoSeq: trueMemoMax,
+      receiptSequenceYear: currentYear,
+      lastReceiptSeq: trueReceiptMax,
+    };
 
     // Seed defaults in background without blocking return
     if (userAccounts.length === 0) {
@@ -245,9 +256,32 @@ export async function fetchFirestoreData() {
     }
 
     if (systemConfigs.length === 0) {
-      setDoc(doc(db, 'systemConfig', DEFAULT_SYSTEM_CONFIG.id), DEFAULT_SYSTEM_CONFIG).catch(err =>
+      setDoc(doc(db, 'systemConfig', DEFAULT_SYSTEM_CONFIG.id), systemConfig).catch(err =>
         console.error('Error seeding systemConfig:', err)
       );
+    } else if (
+      rawSystemConfig.memoSequenceYear !== currentYear ||
+      (rawSystemConfig.lastMemoSeq || 0) < trueMemoMax ||
+      rawSystemConfig.receiptSequenceYear !== currentYear ||
+      (rawSystemConfig.lastReceiptSeq || 0) < trueReceiptMax
+    ) {
+      runTransaction(db, async (tx) => {
+        const cfgRef = doc(db, 'systemConfig', rawSystemConfig.id || DEFAULT_SYSTEM_CONFIG.id);
+        const snap = await tx.get(cfgRef);
+        const data = snap.exists() ? (snap.data() as Partial<SystemConfig>) : {};
+        const curMemo = data.memoSequenceYear === currentYear ? Number(data.lastMemoSeq || 0) : 0;
+        const curRec = data.receiptSequenceYear === currentYear ? Number(data.lastReceiptSeq || 0) : 0;
+        tx.set(
+          cfgRef,
+          {
+            memoSequenceYear: currentYear,
+            lastMemoSeq: Math.max(curMemo, trueMemoMax),
+            receiptSequenceYear: currentYear,
+            lastReceiptSeq: Math.max(curRec, trueReceiptMax),
+          },
+          { merge: true }
+        );
+      }).catch(() => {});
     }
 
     const finalData = {
@@ -314,6 +348,161 @@ export async function saveDocumentToFirestore(collectionName: string, id: string
     await setDoc(ref, sanitized, { merge: true });
   } catch (err) {
     console.error(`Error saving to ${collectionName}/${id}:`, err);
+  }
+}
+
+export async function fetchLatestSystemConfig(configId: string = DEFAULT_SYSTEM_CONFIG.id): Promise<SystemConfig | null> {
+  try {
+    const ref = doc(db, 'systemConfig', configId);
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...snap.data() } as SystemConfig;
+  } catch {
+    return null;
+  }
+}
+
+export async function reserveNextMemoNoInFirestore(
+  ordersFallback: Order[] = [],
+  trashFallback: TrashItem[] = [],
+  currentConfig?: SystemConfig
+): Promise<{ memoNo: string; seq: number; year: number }> {
+  const currentYear = new Date().getFullYear();
+  const localBaseline = getMaxMemoSeq(ordersFallback, trashFallback, currentConfig, currentYear);
+  const configId = currentConfig?.id || DEFAULT_SYSTEM_CONFIG.id;
+  const cfgRef = doc(db, 'systemConfig', configId);
+
+  try {
+    let cloudBaseline = localBaseline;
+    try {
+      const serverCfgSnap = await getDocFromServer(cfgRef);
+      const serverCfg = serverCfgSnap.exists() ? (serverCfgSnap.data() as Partial<SystemConfig>) : null;
+      const isCounterReady =
+        serverCfg &&
+        serverCfg.memoSequenceYear === currentYear &&
+        typeof serverCfg.lastMemoSeq === 'number' &&
+        serverCfg.lastMemoSeq > 0;
+
+      if (!isCounterReady) {
+        const [ordersSnap, trashSnap] = await Promise.all([
+          getDocs(collection(db, 'orders')),
+          getDocs(collection(db, 'trash')),
+        ]);
+        const serverOrders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
+        const serverTrash = trashSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TrashItem));
+        cloudBaseline = Math.max(cloudBaseline, getMaxMemoSeq(serverOrders, serverTrash, undefined, currentYear));
+      }
+    } catch {
+      // Proceed to transaction using localBaseline if pre-check fails
+    }
+
+    const reservedSeq = await runTransaction(db, async (tx) => {
+      const cfgSnap = await tx.get(cfgRef);
+      const serverData = cfgSnap.exists() ? (cfgSnap.data() as Partial<SystemConfig>) : {};
+      const serverSeq =
+        serverData.memoSequenceYear === currentYear && typeof serverData.lastMemoSeq === 'number'
+          ? serverData.lastMemoSeq
+          : 0;
+      const nextSeq = Math.max(serverSeq, cloudBaseline) + 1;
+
+      tx.set(
+        cfgRef,
+        sanitizeForFirestore({
+          ...(cfgSnap.exists() ? {} : DEFAULT_SYSTEM_CONFIG),
+          id: configId,
+          memoSequenceYear: currentYear,
+          lastMemoSeq: nextSeq,
+        }),
+        { merge: true }
+      );
+      return nextSeq;
+    });
+
+    return {
+      memoNo: formatMemoNo(currentYear, reservedSeq),
+      seq: reservedSeq,
+      year: currentYear,
+    };
+  } catch (err) {
+    console.warn('Firestore memo sequence transaction failed, using local sequential fallback:', err);
+    const fallbackSeq = localBaseline + 1;
+    return {
+      memoNo: formatMemoNo(currentYear, fallbackSeq),
+      seq: fallbackSeq,
+      year: currentYear,
+    };
+  }
+}
+
+export async function reserveNextReceiptNoInFirestore(
+  paymentLogsFallback: DuePaymentLog[] = [],
+  currentConfig?: SystemConfig
+): Promise<{ receiptNo: string; seq: number; year: number }> {
+  const currentYear = new Date().getFullYear();
+  const localBaseline = getMaxReceiptSeq(paymentLogsFallback, currentConfig, currentYear);
+  const configId = currentConfig?.id || DEFAULT_SYSTEM_CONFIG.id;
+  const cfgRef = doc(db, 'systemConfig', configId);
+
+  try {
+    let cloudBaseline = localBaseline;
+    try {
+      const serverCfgSnap = await getDocFromServer(cfgRef);
+      const serverCfg = serverCfgSnap.exists() ? (serverCfgSnap.data() as Partial<SystemConfig>) : null;
+      const isCounterReady =
+        serverCfg &&
+        serverCfg.receiptSequenceYear === currentYear &&
+        typeof serverCfg.lastReceiptSeq === 'number' &&
+        serverCfg.lastReceiptSeq > 0;
+
+      if (!isCounterReady) {
+        const paySnap = await getDocs(collection(db, 'paymentLogs'));
+        const serverPays = paySnap.docs.map((d) => ({ id: d.id, ...d.data() } as DuePaymentLog));
+        cloudBaseline = Math.max(cloudBaseline, getMaxReceiptSeq(serverPays, undefined, currentYear));
+      }
+    } catch {
+      // Proceed to transaction using localBaseline
+    }
+
+    const reservedSeq = await runTransaction(db, async (tx) => {
+      const cfgSnap = await tx.get(cfgRef);
+      const serverData = cfgSnap.exists() ? (cfgSnap.data() as Partial<SystemConfig>) : {};
+      const serverSeq =
+        serverData.receiptSequenceYear === currentYear && typeof serverData.lastReceiptSeq === 'number'
+          ? serverData.lastReceiptSeq
+          : 0;
+      const nextSeq = Math.max(serverSeq, cloudBaseline) + 1;
+
+      tx.set(
+        cfgRef,
+        sanitizeForFirestore({
+          ...(cfgSnap.exists() ? {} : DEFAULT_SYSTEM_CONFIG),
+          id: configId,
+          receiptSequenceYear: currentYear,
+          lastReceiptSeq: nextSeq,
+        }),
+        { merge: true }
+      );
+      return nextSeq;
+    });
+
+    return {
+      receiptNo: formatReceiptNo(currentYear, reservedSeq),
+      seq: reservedSeq,
+      year: currentYear,
+    };
+  } catch (err) {
+    console.warn('Firestore receipt sequence transaction failed, using local sequential fallback:', err);
+    const fallbackSeq = localBaseline + 1;
+    return {
+      receiptNo: formatReceiptNo(currentYear, fallbackSeq),
+      seq: fallbackSeq,
+      year: currentYear,
+    };
   }
 }
 

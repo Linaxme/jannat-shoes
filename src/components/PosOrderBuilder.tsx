@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ShoeProduct, Customer, SalesRep, OrderItem, Order, UserAccount, SystemConfig, DuePaymentLog } from '../types';
+import { ShoeProduct, Customer, SalesRep, OrderItem, Order, UserAccount, SystemConfig, DuePaymentLog, TrashItem } from '../types';
 import { formatTaka, toBnDigit, getLocalDateStr } from '../utils/formatters';
 import { normalizeBDPhoneNumber, convertBnToEnDigits } from '../utils/phoneUtils';
 import { calculateCustomerBalance } from '../utils/customerLedger';
@@ -34,12 +34,13 @@ interface PosOrderBuilderProps {
   customers: Customer[];
   sellers: SalesRep[];
   orders?: Order[];
+  trashItems?: TrashItem[];
   paymentLogs?: DuePaymentLog[];
   currentUser?: UserAccount | null;
   activeTheme?: any;
   systemConfig?: SystemConfig;
   preSelectedCustomerId?: string;
-  onCreateOrder: (newOrder: Order) => void;
+  onCreateOrder: (newOrder: Order) => Promise<void> | void;
   onQuickAddCustomer: (newCust: Customer) => void;
 }
 
@@ -48,6 +49,7 @@ export const PosOrderBuilder: React.FC<PosOrderBuilderProps> = ({
   customers,
   sellers,
   orders = [],
+  trashItems = [],
   paymentLogs = [],
   currentUser,
   systemConfig,
@@ -79,7 +81,10 @@ export const PosOrderBuilder: React.FC<PosOrderBuilderProps> = ({
     }
   }, [preSelectedCustomerId]);
 
-  const nextSequentialMemoNo = useMemo(() => generateNextMemoNo(orders), [orders]);
+  const nextSequentialMemoNo = useMemo(
+    () => generateNextMemoNo(orders, trashItems, systemConfig),
+    [orders, trashItems, systemConfig]
+  );
   const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState<boolean>(false);
 
@@ -590,7 +595,7 @@ export const PosOrderBuilder: React.FC<PosOrderBuilderProps> = ({
     try {
       const todayStr = getLocalDateStr(new Date());
       const nowTime = new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' });
-      const memoNo = generateNextMemoNo(orders);
+      const memoNo = generateNextMemoNo(orders, trashItems, systemConfig);
 
       let status: 'পরিশোধিত' | 'আংশিক বাকী' | 'সম্পূর্ণ বাকী' = 'পরিশোধিত';
       if (paidAmountNum === 0) {

@@ -26,6 +26,7 @@ import {
 import { Customer, UserAccount, SalesRep, Order, DuePaymentLog, UITheme, SystemConfig } from '../types';
 import { formatTaka, toBnDigit, compareOrdersNewestFirst, formatBnDate, getLocalDateStr } from '../utils/formatters';
 import { normalizeBDPhoneNumber } from '../utils/phoneUtils';
+import { generateNextReceiptNo } from '../utils/serialGenerator';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../utils/backNavigation';
 import * as XLSX from 'xlsx';
@@ -70,6 +71,7 @@ export const ShopManagement: React.FC<ShopManagementProps> = ({
   userAccounts,
   sellers,
   orders,
+  systemConfig,
   onAddShop,
   onUpdateShop,
   onDeleteShop,
@@ -269,7 +271,7 @@ export const ShopManagement: React.FC<ShopManagementProps> = ({
     const now = new Date();
     const newLog: DuePaymentLog = {
       id: `pay_${Date.now()}`,
-      receiptNo: `RCP-${Date.now().toString().slice(-6)}`,
+      receiptNo: generateNextReceiptNo([], systemConfig),
       date: getLocalDateStr(now),
       customerId: targetCustId,
       customerName: paymentTargetShop.name,

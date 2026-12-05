@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Customer, SalesRep, DuePaymentLog, UITheme, UserAccount, Order } from '../types';
+import { Customer, SalesRep, DuePaymentLog, UITheme, UserAccount, Order, SystemConfig } from '../types';
 import { formatTaka, toBnDigit, formatBnDate, getLocalDateStr } from '../utils/formatters';
 import { calculateCustomerBalance } from '../utils/customerLedger';
 import { generateNextReceiptNo } from '../utils/serialGenerator';
@@ -35,6 +35,7 @@ interface DueManagementProps {
   orders?: Order[];
   activeTheme: UITheme;
   currentUser?: UserAccount | null;
+  systemConfig?: SystemConfig;
   onRecordPayment: (newLog: DuePaymentLog) => void;
   onUpdateCustomer?: (updatedCust: Customer, note?: string) => void;
   onTriggerSMS?: (
@@ -54,6 +55,7 @@ export const DueManagement: React.FC<DueManagementProps> = ({
   orders,
   activeTheme,
   currentUser,
+  systemConfig,
   onRecordPayment,
   onUpdateCustomer,
   onTriggerSMS,
@@ -300,7 +302,7 @@ export const DueManagement: React.FC<DueManagementProps> = ({
     const prevDue = selectedCustForPayment.currentDue;
     const remDue = prevDue - paidVal; // allows negative value representing advance credit
     const todayStr = getLocalDateStr(new Date());
-    const receiptNo = generateNextReceiptNo(paymentLogs);
+    const receiptNo = generateNextReceiptNo(paymentLogs, systemConfig);
 
     const newLog: DuePaymentLog = {
       id: `pay-${Date.now()}`,

@@ -133,7 +133,11 @@
         "address": { "type": "string", "description": "Business address" },
         "phone": { "type": "string", "description": "Primary phone" },
         "enableSMS": { "type": "boolean", "description": "Enable SMS notifications" },
-        "invoiceFooterNote": { "type": "string", "description": "Terms and notes printed on invoice" }
+        "invoiceFooterNote": { "type": "string", "description": "Terms and notes printed on invoice" },
+        "memoSequenceYear": { "type": "number", "description": "Active year for sequential memo numbers" },
+        "lastMemoSeq": { "type": "number", "description": "Last issued sequential memo counter" },
+        "receiptSequenceYear": { "type": "number", "description": "Active year for sequential receipt numbers" },
+        "lastReceiptSeq": { "type": "number", "description": "Last issued sequential receipt counter" }
       },
       "required": ["companyName", "phone"]
     },
